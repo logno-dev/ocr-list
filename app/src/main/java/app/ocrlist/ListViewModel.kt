@@ -217,7 +217,7 @@ class ListViewModel(application: Application) : AndroidViewModel(application) {
                         it.right.toFloat() / bitmap.width, it.bottom.toFloat() / bitmap.height)
                 }
                 ItemParser.parse(line.text, bounds)
-            }
+            }.mapIndexed { index, item -> item.copy(sourceOrder = index + 1) }
         } finally { recognizer.close() }
     }
 

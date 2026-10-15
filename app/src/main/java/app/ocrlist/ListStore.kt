@@ -27,6 +27,7 @@ class ListStore(context: Context) {
                         quantity = item.optString("quantity"), checked = item.optBoolean("checked"),
                         originalText = item.optString("originalText"),
                         needsReview = item.optBoolean("needsReview"),
+                        sourceOrder = if (item.has("sourceOrder")) item.getInt("sourceOrder") else itemIndex + 1,
                         bounds = bounds?.let { PhotoBounds(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat(), it.getDouble(3).toFloat()) },
                     )
                 },
@@ -43,6 +44,7 @@ class ListStore(context: Context) {
                     put("id", item.id); put("text", item.text); put("quantity", item.quantity)
                     put("checked", item.checked); put("originalText", item.originalText)
                     put("needsReview", item.needsReview)
+                    item.sourceOrder?.let { put("sourceOrder", it) }
                     item.bounds?.let { put("bounds", JSONArray(listOf(it.left, it.top, it.right, it.bottom))) }
                 })
             }

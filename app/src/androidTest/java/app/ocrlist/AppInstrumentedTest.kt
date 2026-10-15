@@ -97,8 +97,8 @@ class AppInstrumentedTest {
     @Test fun storageRoundTripsCorrectionsAndPhotoReferences() {
         val bounds = PhotoBounds(.1f, .2f, .8f, .3f)
         val list = Checklist(title = "Groceries", photo = "photos/example.image", items = listOf(
-            ListItem(text = "Oat milk", quantity = "2", checked = true, originalText = "2x 0at milk", bounds = bounds, needsReview = true),
-            ListItem(text = "Bread"),
+            ListItem(text = "Oat milk", quantity = "2", checked = true, originalText = "2x 0at milk", bounds = bounds, needsReview = true, sourceOrder = 1),
+            ListItem(text = "Bread", sourceOrder = 2),
         ))
         val store = ListStore(app)
         store.save(listOf(list))

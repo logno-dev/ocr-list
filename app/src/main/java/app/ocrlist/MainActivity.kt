@@ -1,5 +1,6 @@
 package app.ocrlist
 
+import android.content.ClipData
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.DragEvent
 import android.view.View
 import android.widget.*
 import androidx.activity.OnBackPressedCallback
@@ -176,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(8), 0, dp(8)); setOnClickListener { rename(list) }
             })
             val done = list.items.count { it.checked }
-            header.addView(label("$done of ${list.items.size} complete · items stay in order", 14f, muted))
+            header.addView(label("$done of ${list.items.size} complete · long-press an item to reorder", 14f, muted))
             header.addView(LinearProgressIndicator(this).apply {
                 max = maxOf(1, list.items.size); progress = done
                 layoutParams = LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(12) }
@@ -272,7 +274,49 @@ class MainActivity : AppCompatActivity() {
             if (item.needsReview) words.addView(label("Review handwriting", 12f, muted).apply { setTypeface(typeface, Typeface.BOLD) })
             line.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
             if (item.quantity.isNotBlank()) line.addView(label("× ${item.quantity}", 16f, muted).apply { setOnClickListener { editItem(item.id) } })
-            body.addView(card(line))
+            line.addView(label("≡", 24f, muted).apply {
+                setPadding(dp(12), dp(8), 0, dp(8))
+                contentDescription = "Long press and drag ${item.text} to reorder"
+            })
+            val itemCard = card(line)
+            val beginDrag = View.OnLongClickListener {
+                itemCard.startDragAndDrop(ClipData.newPlainText("", ""), View.DragShadowBuilder(itemCard), item.id, 0)
+            }
+            itemCard.setOnLongClickListener(beginDrag)
+            line.setOnLongClickListener(beginDrag)
+            words.setOnLongClickListener(beginDrag)
+            itemCard.setOnDragListener { target, event ->
+                val draggedId = event.localState as? String ?: return@setOnDragListener false
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> true
+                    DragEvent.ACTION_DRAG_ENTERED -> { itemCard.strokeWidth = dp(2); true }
+                    DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { itemCard.strokeWidth = 0; true }
+                    DragEvent.ACTION_DRAG_LOCATION -> {
+                        val scrollView = scroll
+                        if (scrollView != null) {
+                            val targetLocation = IntArray(2); target.getLocationOnScreen(targetLocation)
+                            val scrollLocation = IntArray(2); scrollView.getLocationOnScreen(scrollLocation)
+                            val y = targetLocation[1] + event.y
+                            val edge = dp(72)
+                            when {
+                                y < scrollLocation[1] + edge -> scrollView.smoothScrollBy(0, -dp(48))
+                                y > scrollLocation[1] + scrollView.height - edge -> scrollView.smoothScrollBy(0, dp(48))
+                            }
+                        }
+                        true
+                    }
+                    DragEvent.ACTION_DROP -> {
+                        itemCard.strokeWidth = 0
+                        current()?.let { fresh ->
+                            val moved = fresh.items.moveItem(draggedId, item.id, event.y > target.height / 2f)
+                            if (moved !== fresh.items) model.update(fresh.copy(items = moved))
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+            body.addView(itemCard)
         }
     }
 
@@ -355,12 +399,13 @@ class MainActivity : AppCompatActivity() {
         val item = list.items.firstOrNull { it.id == itemId }
         val content = column().apply { setPadding(dp(24), dp(4), dp(24), dp(16)) }
         val dialogScroll = ScrollView(this).apply { addView(content) }
+        if (item != null) addPhotoContext(content, list, item)
         if (item?.bounds != null && list.photo != null) {
             val crop = ImageView(this).apply {
                 adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Original handwriting for ${item.text}. Tap to view the whole photo."
                 setBackgroundColor(Color.WHITE)
-                setOnClickListener { showPhoto(list, item.bounds) }
+                setOnClickListener { showPhoto(list, item.bounds, item.id) }
             }
             content.addView(crop, LinearLayout.LayoutParams(-1, dp(130)))
             content.addView(label("PHOTO REFERENCE · tap to expand", 11f, muted))
@@ -373,7 +418,7 @@ class MainActivity : AppCompatActivity() {
                 crop.setImageBitmap(Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top))
             }
         } else if (list.photo != null) {
-            content.addView(button("View original photo", true) { showPhoto(list) })
+            content.addView(button("View original photo", true) { showPhoto(list, itemId = item?.id) })
             content.addView(label("No reliable per-item crop. Check the full photo for this entry.", 12f, muted))
         }
         if (item?.needsReview == true) content.addView(label("ChatGPT was unsure of this handwriting. Check the photo; saving marks it reviewed.", 14f, muted))
@@ -400,9 +445,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 val parsed = ItemParser.parse(text)
                 if (parsed == null) { name.error = "Enter an item after the list marker"; return@setOnClickListener }
-                val updated = item?.copy(text = text, quantity = count, needsReview = false)
-                    ?: parsed.copy(quantity = count.ifBlank { parsed.quantity })
                 val fresh = current() ?: return@setOnClickListener
+                val updated = item?.copy(text = text, quantity = count, needsReview = false)
+                    ?: parsed.copy(quantity = count.ifBlank { parsed.quantity },
+                        sourceOrder = (fresh.items.mapNotNull { it.sourceOrder }.maxOrNull() ?: fresh.items.size) + 1)
                 val items = if (item == null) fresh.items + updated else fresh.items.map { if (it.id == item.id) updated else it }
                 if (model.update(fresh.copy(items = items))) dialog.dismiss()
             }
@@ -429,8 +475,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPhoto(list: Checklist, bounds: PhotoBounds? = null) {
+    private fun addPhotoContext(container: LinearLayout, list: Checklist, item: ListItem) {
+        val (above, below) = list.items.photoNeighbors(item.id)
+        container.addView(label("ORIGINAL PHOTO CONTEXT", 11f, muted).apply { letterSpacing = .1f })
+        container.addView(label("Above: ${above?.text ?: "top of list"}", 14f, muted))
+        container.addView(label("Current: ${item.text}", 15f).apply { setTypeface(typeface, Typeface.BOLD) })
+        container.addView(label("Below: ${below?.text ?: "bottom of list"}", 14f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+    }
+
+    private fun showPhoto(list: Checklist, bounds: PhotoBounds? = null, itemId: String? = null) {
         val container = column().apply { setPadding(dp(12), 0, dp(12), 0) }
+        itemId?.let { id -> list.items.firstOrNull { it.id == id }?.let { addPhotoContext(container, list, it) } }
         val photo = PhotoView(this)
         container.addView(photo, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * .58f).toInt()))
         container.addView(label("Pinch to zoom · drag to move · double-tap to reset", 12f, muted).apply { gravity = Gravity.CENTER })

@@ -8,7 +8,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatGptResponsesTest {
-    private val items = """{"items":[{"text":"Oat milk","quantity":"2","original_text":"2x Oat milk","needs_review":false},{"text":"[?] apples","quantity":"","original_text":"[?] apples","needs_review":true}]}"""
+    private val items = """{"items":[{"text":"Oat milk","quantity":"2","original_text":"2x Oat milk","needs_review":false,"source_order":2},{"text":"[?] apples","quantity":"","original_text":"[?] apples","needs_review":true,"source_order":1}]}"""
 
     @Test fun sendsImageToNonStoredStreamingRequest() {
         val request = ChatGptResponses.request("account-model", "image-data")
@@ -19,6 +19,8 @@ class ChatGptResponsesTest {
         assertEquals("account-model", request.getString("model"))
         assertEquals("data:image/jpeg;base64,image-data", request.getJSONArray("input")
             .getJSONObject(0).getJSONArray("content").getJSONObject(1).getString("image_url"))
+        assertTrue(request.getString("instructions").contains("grouped by grocery-store category"))
+        assertTrue(request.getString("instructions").contains("source_order"))
     }
 
     @Test fun parsesQuantityUncertaintyAndOrder() {
@@ -28,12 +30,14 @@ class ChatGptResponsesTest {
         assertTrue(parsed[1].needsReview)
         assertTrue(parsed.none { it.checked })
         assertTrue(parsed.all { it.bounds == null })
+        assertEquals(listOf(2, 1), parsed.map { it.sourceOrder })
         assertTrue(ChatGptResponses.parseItems("""{"items":[]}""").isEmpty())
     }
 
     @Test fun refusesMalformedItemsInsteadOfSilentlyDroppingThem() {
         for (invalid in listOf("not JSON", items.replace("\"Oat milk\"", "\"\""),
-            items.replace("\"quantity\":\"2\"", "\"quantity\":\"NaN\""), """{"items":[{"text":"milk"}]}""")) {
+            items.replace("\"quantity\":\"2\"", "\"quantity\":\"NaN\""),
+            items.replace("\"source_order\":2", "\"source_order\":1"), """{"items":[{"text":"milk"}]}""")) {
             assertThrows(ChatGptException::class.java) { ChatGptResponses.parseItems(invalid) }
         }
     }

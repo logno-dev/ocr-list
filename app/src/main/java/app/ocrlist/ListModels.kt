@@ -12,6 +12,7 @@ data class ListItem(
     val originalText: String = "",
     val bounds: PhotoBounds? = null,
     val needsReview: Boolean = false,
+    val sourceOrder: Int? = null,
 )
 
 data class Checklist(
@@ -36,4 +37,21 @@ object ItemParser {
         val quantity = start?.groupValues?.get(1) ?: end?.groupValues?.get(2) ?: ""
         return ListItem(text = name.trim(), quantity = quantity.replace(',', '.'), originalText = raw, bounds = bounds)
     }
+}
+
+fun List<ListItem>.moveItem(itemId: String, targetId: String, afterTarget: Boolean): List<ListItem> {
+    if (itemId == targetId) return this
+    val item = firstOrNull { it.id == itemId } ?: return this
+    val reordered = filterNot { it.id == itemId }.toMutableList()
+    val targetIndex = reordered.indexOfFirst { it.id == targetId }
+    if (targetIndex < 0) return this
+    reordered.add(targetIndex + if (afterTarget) 1 else 0, item)
+    return reordered
+}
+
+fun List<ListItem>.photoNeighbors(itemId: String): Pair<ListItem?, ListItem?> {
+    val photoOrder = withIndex().sortedWith(compareBy({ it.value.sourceOrder ?: it.index }, { it.index })).map { it.value }
+    val index = photoOrder.indexOfFirst { it.id == itemId }
+    if (index < 0) return null to null
+    return photoOrder.getOrNull(index - 1) to photoOrder.getOrNull(index + 1)
 }
