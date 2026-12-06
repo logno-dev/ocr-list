@@ -98,12 +98,12 @@ Do not return coordinates, markdown, commentary, or tool calls."""
     }
 
     fun errorMessage(code: String, status: Int = 0): String = when {
-        code == "subscription_sharing_usage_limit_exceeded" || status == 429 ->
-            "Your ChatGPT usage limit has been reached. Wait for it to reset, or use the offline scanner."
-        code == "subscription_sharing_usage_unavailable" || status == 403 ->
-            "Your ChatGPT plan or workspace has not enabled access for OCR List. Check ChatGPT Settings → Usage."
-        code == "invalid_grant" || status == 401 -> "Your ChatGPT session has expired or was revoked. Sign in again."
-        status == 400 || status == 404 -> "This model or request is not available for your ChatGPT account. Refresh models and choose an image-capable model."
+        code == "insufficient_quota" ->
+            "Your OpenAI API quota is exhausted. Check API billing and project limits, or use the offline scanner."
+        status == 429 -> "OpenAI’s API rate limit was reached. Wait and retry, or use the offline scanner."
+        status == 403 -> "This API key does not have permission. Check your OpenAI project and key permissions."
+        code == "invalid_api_key" || status == 401 -> "OpenAI rejected the API key. Replace it in recognition settings."
+        status == 400 || status == 404 -> "This model or request is not available for your API project. Refresh models and choose an image-capable model."
         status >= 500 -> "OpenAI is temporarily unavailable. Try again later."
         else -> "ChatGPT could not complete this request. Try again or use the offline scanner."
     }

@@ -9,9 +9,6 @@ import androidx.lifecycle.viewModelScope
 import app.ocrlist.chatgpt.ChatGptClient
 import app.ocrlist.chatgpt.ChatGptException
 import app.ocrlist.chatgpt.ChatGptState
-import app.ocrlist.chatgpt.LoopbackSignIn
-import app.ocrlist.chatgpt.OpenAiHttpFailure
-import app.ocrlist.chatgpt.SignInForeground
 import app.ocrlist.chatgpt.AndroidNetworkDiagnostics
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -30,18 +27,16 @@ import java.util.UUID
 
 class ListViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ListStore(application)
-    internal val signInForeground = SignInForeground()
-    private val networkDiagnostics = AndroidNetworkDiagnostics(application) { signInForeground.isResumed }
+    private var foreground = false
+    private val networkDiagnostics = AndroidNetworkDiagnostics(application) { foreground }
     private val chat = ChatGptClient(application, networkDiagnostics::describe)
-    private var signIn: LoopbackSignIn? = null
     private var authJob: Job? = null
     val lists = MutableLiveData<List<Checklist>>(emptyList())
     val busy = MutableLiveData(true)
     val status = MutableLiveData("Loading lists…")
     val chatState = MutableLiveData(ChatGptState())
     val authBusy = MutableLiveData(false)
-    val authStatus = MutableLiveData("Connecting to ChatGPT…")
-    val browserUrl = MutableLiveData<String?>()
+    val authStatus = MutableLiveData("Loading OpenAI models…")
     val message = MutableLiveData<String?>()
     val openList = MutableLiveData<String?>()
     var loadFailed = false
@@ -82,61 +77,34 @@ class ListViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun connectChatGpt(accountId: String? = null) = accountAction {
-        try {
-            authStatus.value = "Preparing ChatGPT sign-in…"
-            val attempt = chat.beginSignIn(accountId)
-            signIn = attempt
-            authStatus.value = "Finish signing in in your browser…"
-            browserUrl.value = attempt.url
-            val callback = attempt.awaitCallback()
-            attempt.close()
-            if (!callback.denied) {
-                authStatus.value = "Return to OCR List to finish connecting…"
-                signInForeground.awaitResumed()
-            }
-            authStatus.value = "Completing ChatGPT sign-in…"
-            chat.finishSignIn(attempt, callback)
-            try {
-                signInForeground.awaitResumed()
-                authStatus.value = "Loading ChatGPT models…"
-                chat.refreshModels()
-            }
-            catch (error: CancellationException) { throw error }
-            catch (error: Exception) {
-                val detail = (error as? ChatGptException)?.message ?: "OpenAI returned an unexpected model list."
-                val recovery = if (error is OpenAiHttpFailure && error.status == 401) "Sign in again in Recognition settings."
-                    else "Open Recognition → Refresh available models; no need to sign in again."
-                message.value = "Sign-in completed, but models could not load. $detail $recovery"
-                return@accountAction
-            }
-            message.value = "ChatGPT connected. Scans now send a photo to OpenAI and use your ChatGPT plan."
-        } finally { signIn?.close(); signIn = null; browserUrl.value = null }
+    fun saveApiKey(key: String) = accountAction {
+        chat.setApiKey(key)
+        message.value = "API key saved. Scans now send photos to OpenAI and use separately billed API usage."
     }
 
-    fun cancelSignIn() { authJob?.cancel(); signIn?.close() }
+    fun cancelConnection() { authJob?.cancel() }
 
-    fun setForeground(resumed: Boolean) { signInForeground.setResumed(resumed) }
+    fun setForeground(resumed: Boolean) { foreground = resumed }
 
     fun useOffline() = accountAction { chat.useOffline() }
-    fun chooseAccount(id: String) = accountAction { chat.selectAccount(id) }
+    fun useCloud() = accountAction { chat.useCloud() }
     fun chooseModel(id: String) = accountAction { chat.selectModel(id) }
-    fun refreshModels() = accountAction { chat.refreshModels(); message.value = "Available ChatGPT models refreshed." }
-    fun signOut() = accountAction {
-        message.value = if (chat.signOut()) "Signed out. Scans now use on-device recognition."
-        else "Signed out on this device. Remote revocation was not confirmed; disconnect OCR List in ChatGPT Settings."
+    fun refreshModels() = accountAction { chat.refreshModels(); message.value = "Available OpenAI models refreshed." }
+    fun removeApiKey() = accountAction {
+        chat.removeApiKey()
+        message.value = "API key removed from this device. Scans now use on-device recognition."
     }
     fun resetConnections() = accountAction { chat.resetUnreadableStore() }
 
     private fun accountAction(action: suspend () -> Unit) {
         if (authBusy.value == true || busy.value == true) return
-        authStatus.value = "Connecting to ChatGPT…"
+        authStatus.value = "Loading OpenAI models…"
         authBusy.value = true
         authJob = viewModelScope.launch {
             try { action() }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) {
-                message.value = (error as? ChatGptException)?.message ?: "Could not finish connecting ChatGPT. Try again in recognition settings."
+                message.value = (error as? ChatGptException)?.message ?: "Could not save OpenAI settings. Try again in recognition settings."
             } finally { chatState.value = chat.state; authBusy.value = false }
         }
     }
@@ -148,7 +116,7 @@ class ListViewModel(application: Application) : AndroidViewModel(application) {
     fun scan(uri: Uri, capturedFile: File? = null, title: String? = null) {
         if (busy.value == true || authBusy.value == true || loadFailed) return
         val cloud = chatState.value?.useCloud == true
-        status.value = if (cloud) "Reading with ChatGPT…" else "Reading on your device…"
+        status.value = if (cloud) "Reading with OpenAI…" else "Reading on your device…"
         busy.value = true
         viewModelScope.launch {
             val app = getApplication<Application>()
@@ -222,7 +190,6 @@ class ListViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        signIn?.close()
         chat.close()
         super.onCleared()
     }

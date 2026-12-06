@@ -18,7 +18,7 @@ class CredentialStoreTest {
         val file = File(context.noBackupFilesDir, name)
         val store = CredentialStore(context, name, "ocr-list-test-only")
         try {
-            val value = JSONObject().put("accessToken", "secret-test-access-token").put("refreshToken", "secret-test-refresh-token")
+            val value = JSONObject().put("apiKey", "sk-secret-test-api-key")
             store.save(value)
             assertEquals(value.toString(), store.load().toString())
             val encrypted = file.readBytes()

@@ -21,17 +21,11 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 
 enum class OpenAiOperation(val label: String) {
-    DISCOVERY("Sign-in configuration"), SIGNING_KEYS("Identity verification keys"),
-    TOKEN_EXCHANGE("Token exchange"), TOKEN_REFRESH("Session refresh"),
-    MODELS("Model loading"), TRANSCRIPTION("Photo recognition"), SIGN_OUT("Sign-out"),
+    MODELS("Model loading"), TRANSCRIPTION("Photo recognition"),
 }
 
 class OpenAiHttpFailure(val status: Int, val code: String, operation: OpenAiOperation) : ChatGptException(
     "${operation.label} failed (HTTP $status). " + when {
-        operation == OpenAiOperation.TOKEN_EXCHANGE && code == "invalid_grant" ->
-            "The sign-in code expired or was already used. Start a fresh sign-in."
-        operation == OpenAiOperation.TOKEN_EXCHANGE && status == 400 ->
-            "OpenAI did not accept the sign-in request. Try again; ChatGPT plan access must be available for your account."
         status in 300..399 -> "OpenAI returned an unexpected redirect. Try again on another network."
         else -> ChatGptResponses.errorMessage(code, status)
     }

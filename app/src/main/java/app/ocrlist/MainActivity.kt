@@ -94,16 +94,6 @@ class MainActivity : AppCompatActivity() {
         model.chatState.observe(this) { render() }
         model.authBusy.observe(this) { render() }
         model.authStatus.observe(this) { render() }
-        model.browserUrl.observe(this) { url ->
-            if (url != null) {
-                model.browserUrl.value = null
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                catch (_: Exception) {
-                    model.cancelSignIn()
-                    model.message.value = "Install or enable a web browser to sign in with ChatGPT."
-                }
-            }
-        }
         model.openList.observe(this) { id ->
             if (id != null) { selectedId = id; model.openList.value = null; render() }
         }
@@ -165,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         if (list == null) {
             header.addView(label("OCR List", 32f).apply { setTypeface(typeface, Typeface.BOLD) })
             header.addView(label("From paper to done.", 16f, muted))
-            header.addView(button(if (model.chatState.value?.useCloud == true) "Recognition: ChatGPT" else "Recognition: on-device", true) {
+            header.addView(button(if (model.chatState.value?.useCloud == true) "Recognition: OpenAI" else "Recognition: on-device", true) {
                 recognitionSettings()
             }.apply { isEnabled = model.busy.value != true && model.authBusy.value != true })
         } else {
@@ -191,7 +181,7 @@ class MainActivity : AppCompatActivity() {
         if (model.authBusy.value == true) {
             header.addView(LinearProgressIndicator(this).apply { isIndeterminate = true })
             header.addView(label(model.authStatus.value.orEmpty(), 14f, muted))
-            header.addView(button("Cancel connection", true) { model.cancelSignIn() })
+            header.addView(button("Cancel connection", true) { model.cancelConnection() })
         }
         val body = column().apply { setPadding(dp(20), dp(16), dp(20), dp(20)) }
         scroll = ScrollView(this).apply {
@@ -203,7 +193,7 @@ class MainActivity : AppCompatActivity() {
         if (list == null) {
             footer.addView(button("Scan a list") { scanOptions() }.apply { isEnabled = model.busy.value != true && model.authBusy.value != true && !model.loadFailed })
             footer.addView(button("Start a blank list", true) { model.create() }.apply { isEnabled = model.busy.value != true && !model.loadFailed })
-            val privacy = if (model.chatState.value?.useCloud == true) "Photos sent to OpenAI · uses your ChatGPT plan" else "On-device recognition · no photo uploads"
+            val privacy = if (model.chatState.value?.useCloud == true) "Photos sent to OpenAI · separately billed API usage" else "On-device recognition · no photo uploads"
             footer.addView(label(privacy, 12f, muted).apply { gravity = Gravity.CENTER })
         } else {
             footer.addView(button("+  Add item") { editItem(null) })
@@ -505,45 +495,63 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss(); model.useOffline()
         }.apply { isEnabled = state.useCloud })
         content.addView(space(16))
-        content.addView(label("ChatGPT", 20f).apply { setTypeface(typeface, Typeface.BOLD) })
-        content.addView(label("Send a copy of your photo to OpenAI for recognition. Uses an eligible ChatGPT plan’s allowance; no API key or automatic API-billing fallback. Handwritten results still need review.", 14f, muted))
+        content.addView(label("OpenAI API", 20f).apply { setTypeface(typeface, Typeface.BOLD) })
+        content.addView(label("Send a copy of your photo to OpenAI for recognition. Requires an OpenAI API key and separately billed API usage; a ChatGPT subscription does not cover this. Review handwritten results.", 14f, muted))
         content.addView(space(8))
-        content.addView(label("In ChatGPT’s usage settings, disable additional credits for OCR List if you only want included plan usage.", 13f, muted))
-        content.addView(button("ChatGPT usage & app access", true) { openWeb("https://chatgpt.com/settings/usage") })
+        content.addView(button("Manage API keys", true) { openWeb("https://platform.openai.com/api-keys") })
+        content.addView(button("API usage & billing", true) { openWeb("https://platform.openai.com/usage") })
         if (state.storageError) {
-            content.addView(label("Saved connections could not be decrypted. Reset them and sign in again. Lists and photos are kept.", 14f, muted))
-            content.addView(button("Reset saved connections", true) { dialog.dismiss(); model.resetConnections() })
+            content.addView(label("Saved API settings could not be decrypted. Reset them and enter your key again. Lists and photos are kept.", 14f, muted))
+            content.addView(button("Reset saved API settings", true) { dialog.dismiss(); model.resetConnections() })
         } else {
-            state.active?.let { account ->
-                content.addView(label("Account: ${account.label}", 14f, muted))
-                if (account.connected) {
-                    if (!state.useCloud) content.addView(button("Use ChatGPT") { dialog.dismiss(); model.chooseAccount(account.id) })
-                    content.addView(label("Model: ${state.models.firstOrNull { it.id == state.model }?.name ?: "Choose a model"}", 14f, muted))
-                    content.addView(button("Choose model", true) {
-                        dialog.dismiss()
-                        if (state.models.isEmpty()) model.refreshModels()
-                        else MaterialAlertDialogBuilder(this).setTitle("ChatGPT model")
-                            .setSingleChoiceItems(state.models.map { it.name }.toTypedArray(), state.models.indexOfFirst { it.id == state.model }) { picker, which ->
-                                picker.dismiss(); model.chooseModel(state.models[which].id)
-                            }.setNegativeButton("Cancel", null).show()
-                    })
-                    content.addView(button("Refresh available models", true) { dialog.dismiss(); model.refreshModels() })
-                }
-                content.addView(button("Sign in again", true) { dialog.dismiss(); model.connectChatGpt(account.id) })
-                if (account.connected) content.addView(button("Sign out", true) { dialog.dismiss(); model.signOut() })
+            if (state.hasApiKey) {
+                content.addView(label("API key saved securely on this device", 14f, muted))
+                if (!state.useCloud) content.addView(button("Use OpenAI") { dialog.dismiss(); model.useCloud() })
+                content.addView(label("Model: ${state.models.firstOrNull { it.id == state.model }?.name ?: "Choose a model"}", 14f, muted))
+                content.addView(button("Choose model", true) {
+                    dialog.dismiss()
+                    if (state.models.isEmpty()) model.refreshModels()
+                    else MaterialAlertDialogBuilder(this).setTitle("OpenAI model")
+                        .setSingleChoiceItems(state.models.map { it.name }.toTypedArray(), state.models.indexOfFirst { it.id == state.model }) { picker, which ->
+                            picker.dismiss(); model.chooseModel(state.models[which].id)
+                        }.setNegativeButton("Cancel", null).show()
+                })
+                content.addView(button("Refresh available models", true) { dialog.dismiss(); model.refreshModels() })
+                content.addView(button("Remove API key", true) { dialog.dismiss(); model.removeApiKey() })
             }
-            if (state.accounts.size > 1) content.addView(button("Switch account", true) {
-                dialog.dismiss()
-                MaterialAlertDialogBuilder(this).setTitle("ChatGPT account")
-                    .setItems(state.accounts.map { it.label + if (!it.connected) " (signed out)" else "" }.toTypedArray()) { _, which ->
-                        val account = state.accounts[which]
-                        if (account.connected) model.chooseAccount(account.id) else model.connectChatGpt(account.id)
-                    }.setNegativeButton("Cancel", null).show()
-            })
-            content.addView(button(if (state.accounts.isEmpty()) "Continue with ChatGPT" else "Connect another ChatGPT account", true) {
-                dialog.dismiss(); model.connectChatGpt()
+            content.addView(button(if (state.hasApiKey) "Replace API key" else "Add API key", true) {
+                dialog.dismiss(); apiKeyDialog()
             })
         }
+        dialog.show()
+    }
+
+    private fun apiKeyDialog() {
+        val field = TextInputEditText(this).apply {
+            hint = "OpenAI API key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val layout = TextInputLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(field)
+        }
+        val dialog = MaterialAlertDialogBuilder(this).setTitle("OpenAI API key")
+            .setMessage("Stored encrypted on this device. API usage is billed separately from ChatGPT.")
+            .setView(layout).setPositiveButton("Save", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val key = app.ocrlist.chatgpt.OpenAiApi.validateKey(field.text.toString())
+                    field.text?.clear()
+                    dialog.dismiss()
+                    model.saveApiKey(key)
+                } catch (error: app.ocrlist.chatgpt.ChatGptException) { layout.error = error.message }
+            }
+        }
+        dialog.setOnDismissListener { field.text?.clear() }
         dialog.show()
     }
 

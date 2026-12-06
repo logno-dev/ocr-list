@@ -51,11 +51,11 @@ class ChatGptResponsesTest {
 
     @Test fun partialTextFollowedByQuotaFailureIsNotAccepted() {
         val delta = JSONObject().put("type", "response.output_text.delta").put("delta", items)
-        val failed = """{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"""
+        val failed = """{"type":"response.failed","response":{"error":{"code":"insufficient_quota"}}}"""
         val error = assertThrows(ChatGptException::class.java) {
             ChatGptResponses.readStream("data: $delta\n\ndata: $failed\n\n".reader().buffered())
         }
-        assertTrue(error.message!!.contains("usage limit"))
+        assertTrue(error.message!!.contains("quota"))
     }
 
     @Test fun disconnectOrDoneWithoutCompletionFails() {

@@ -40,7 +40,7 @@ class ChatGptHttpTest {
             val transport = ChatGptHttp(builder().dns(dns).build())
             try {
                 val url = server.url("/token").newBuilder().host("openai-test.invalid").build()
-                val json = transport.json(tokenRequest(url), OpenAiOperation.TOKEN_EXCHANGE)
+                val json = transport.json(tokenRequest(url), OpenAiOperation.TRANSCRIPTION)
                 assertTrue(json.getBoolean("accepted"))
                 assertEquals(1, server.requestCount)
                 assertTrue(server.takeRequest(1, TimeUnit.SECONDS)!!.body.readUtf8().contains("secret-one-time-code"))
@@ -60,9 +60,9 @@ class ChatGptHttpTest {
             val transport = ChatGptHttp(builder().dns(dns).build())
             try {
                 val url = server.url("/token").newBuilder().host("openai-test.invalid").build()
-                val failure = runCatching { transport.json(tokenRequest(url), OpenAiOperation.TOKEN_EXCHANGE) }.exceptionOrNull()
+                val failure = runCatching { transport.json(tokenRequest(url), OpenAiOperation.TRANSCRIPTION) }.exceptionOrNull()
                 assertTrue(failure is ChatGptException)
-                assertTrue(failure!!.message!!.contains("Token exchange"))
+                assertTrue(failure!!.message!!.contains("Photo recognition"))
                 assertFalse(failure.message!!.contains("secret-one-time-code"))
                 assertEquals(1, server.requestCount)
             } finally { transport.close() }
@@ -75,9 +75,9 @@ class ChatGptHttpTest {
         }).build())
         try {
             val failure = runCatching {
-                transport.json(tokenRequest(okhttp3.HttpUrl.Builder().scheme("https").host("openai-test.invalid").build()), OpenAiOperation.TOKEN_EXCHANGE)
+                transport.json(tokenRequest(okhttp3.HttpUrl.Builder().scheme("https").host("openai-test.invalid").build()), OpenAiOperation.TRANSCRIPTION)
             }.exceptionOrNull()!!
-            assertTrue(failure.message!!.contains("Token exchange"))
+            assertTrue(failure.message!!.contains("Photo recognition"))
             assertTrue(failure.message!!.contains("openai-test.invalid; DNS"))
             assertFalse(failure.message!!.contains("secret-one-time-code"))
         } finally { transport.close() }
@@ -90,25 +90,25 @@ class ChatGptHttpTest {
             val transport = ChatGptHttp(builder().build())
             try {
                 val failure = runCatching {
-                    transport.json(Request.Builder().url(server.url("/jwks")).build(), OpenAiOperation.SIGNING_KEYS)
+                    transport.json(Request.Builder().url(server.url("/models")).build(), OpenAiOperation.MODELS)
                 }.exceptionOrNull()!!
                 assertTrue(failure is ChatGptException)
-                assertTrue(failure.message!!.contains("Identity verification keys"))
+                assertTrue(failure.message!!.contains("Model loading"))
             } finally { transport.close() }
         }
     }
 
     @Test fun preservesHttpFailureStatusAndDoesNotExposeServerBody() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(400)
-                .setBody("""{"error":"invalid_grant","error_description":"secret-one-time-code"}"""))
+            server.enqueue(MockResponse().setResponseCode(401)
+                .setBody("""{"error":{"code":"invalid_api_key","message":"secret-one-time-code"}}"""))
             val transport = ChatGptHttp(builder().build())
             try {
-                val failure = runCatching { transport.json(tokenRequest(server.url("/token")), OpenAiOperation.TOKEN_EXCHANGE) }.exceptionOrNull()
+                val failure = runCatching { transport.json(tokenRequest(server.url("/token")), OpenAiOperation.TRANSCRIPTION) }.exceptionOrNull()
                 assertTrue(failure is OpenAiHttpFailure)
-                assertEquals(400, (failure as OpenAiHttpFailure).status)
-                assertEquals("invalid_grant", failure.code)
-                assertTrue(failure.message!!.contains("fresh sign-in"))
+                assertEquals(401, (failure as OpenAiHttpFailure).status)
+                assertEquals("invalid_api_key", failure.code)
+                assertTrue(failure.message!!.contains("Replace it"))
                 assertFalse(failure.message!!.contains("secret-one-time-code"))
             } finally { transport.close() }
         }
@@ -120,7 +120,7 @@ class ChatGptHttpTest {
             server.enqueue(MockResponse().setBody("{}"))
             val transport = ChatGptHttp(builder().build())
             try {
-                val failure = runCatching { transport.json(tokenRequest(server.url("/token")), OpenAiOperation.TOKEN_EXCHANGE) }.exceptionOrNull()
+                val failure = runCatching { transport.json(tokenRequest(server.url("/token")), OpenAiOperation.TRANSCRIPTION) }.exceptionOrNull()
                 assertEquals(307, (failure as OpenAiHttpFailure).status)
                 assertEquals(1, server.requestCount)
             } finally { transport.close() }
@@ -153,8 +153,8 @@ class ChatGptHttpTest {
     }
 
     @Test fun tlsAndTimeoutErrorsRemainDistinctAndCredentialSafe() {
-        val tls = OpenAiNetworkErrors.describe(OpenAiOperation.TOKEN_REFRESH, "auth.openai.com", SSLHandshakeException("secret-refresh-token"))
-        assertTrue(tls.message!!.contains("Session refresh"))
+        val tls = OpenAiNetworkErrors.describe(OpenAiOperation.TRANSCRIPTION, "api.openai.com", SSLHandshakeException("secret-refresh-token"))
+        assertTrue(tls.message!!.contains("Photo recognition"))
         assertTrue(tls.message!!.contains("TLS handshake"))
         assertFalse(tls.message!!.contains("secret-refresh-token"))
         val timeout = OpenAiNetworkErrors.describe(OpenAiOperation.MODELS, "api.openai.com", SocketTimeoutException("secret"))
@@ -166,7 +166,7 @@ class ChatGptHttpTest {
         val denied = UnknownHostException("secret-code").apply {
             initCause(java.io.IOException("getaddrinfo failed: EACCES; secret-code"))
         }
-        val failure = OpenAiNetworkErrors.describe(OpenAiOperation.TOKEN_EXCHANGE, "auth.openai.com", denied,
+        val failure = OpenAiNetworkErrors.describe(OpenAiOperation.TRANSCRIPTION, "api.openai.com", denied,
             "app background, Data Saver restricting background data")
         assertTrue(failure.message!!.contains("network access denied"))
         assertTrue(failure.message!!.contains("app background"))
@@ -183,7 +183,7 @@ class ChatGptHttpTest {
         }).build(), networkContext = context::get)
         try {
             val failure = runCatching {
-                transport.json(tokenRequest(okhttp3.HttpUrl.Builder().scheme("https").host("openai-test.invalid").build()), OpenAiOperation.TOKEN_EXCHANGE)
+                transport.json(tokenRequest(okhttp3.HttpUrl.Builder().scheme("https").host("openai-test.invalid").build()), OpenAiOperation.TRANSCRIPTION)
             }.exceptionOrNull()!!
             assertTrue(failure.message!!.contains("Started: app background; failed: app foreground"))
             assertFalse(failure.message!!.contains("secret-code"))

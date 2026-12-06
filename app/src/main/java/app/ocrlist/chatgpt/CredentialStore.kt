@@ -4,17 +4,15 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
-import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The whole account document is encrypted; tokens never go in normal preferences or backups. */
+/** The whole API settings document is encrypted; keys never go in preferences or backups. */
 class CredentialStore(context: Context, fileName: String = "chatgpt.enc", private val alias: String = "ocr-list-chatgpt-v1") {
     private val file = AtomicFile(File(context.noBackupFilesDir, fileName))
 
@@ -29,8 +27,7 @@ class CredentialStore(context: Context, fileName: String = "chatgpt.enc", privat
 
     fun load(): JSONObject {
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) {
-            return JSONObject().put("host", "urn:uuid:${UUID.randomUUID()}")
-                .put("accounts", JSONArray()).put("useCloud", false).also { save(it) }
+            return JSONObject().put("useCloud", false).also { save(it) }
         }
         val encrypted = file.openRead().use { it.readBytes() }
         require(encrypted.size > 28) { "Invalid credential store" }

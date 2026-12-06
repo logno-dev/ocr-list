@@ -10,8 +10,8 @@ android {
         applicationId = "app.ocrlist"
         minSdk = 28
         targetSdk = 35
-        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "1.0.0"
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1002001
+        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -51,7 +51,6 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.nimbusds:nimbus-jose-jwt:10.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250107")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

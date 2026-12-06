@@ -17,7 +17,6 @@ import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.ocrlist.chatgpt.CredentialStore
-import org.json.JSONArray
 import org.json.JSONObject
 import org.hamcrest.Matchers.allOf
 import org.junit.Assert.*
@@ -114,19 +113,37 @@ class AppInstrumentedTest {
         onView(withText("Save")).perform(click())
     }
 
-    @Test fun recognitionSettingsExplainsCloudUseWithoutApiKey() {
+    @Test fun recognitionSettingsOffersApiKeyAndBilling() {
         ActivityScenario.launch(MainActivity::class.java).use {
             instrumentation.waitForIdleSync()
             onView(withText("Recognition: on-device")).perform(click())
-            onView(withText("Continue with ChatGPT")).perform(scrollTo()).check(matches(isDisplayed()))
-            onView(withText("ChatGPT usage & app access")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("Add API key")).perform(scrollTo()).check(matches(isDisplayed()))
+            onView(withText("API usage & billing")).perform(scrollTo()).check(matches(isDisplayed()))
             onView(withText("Done")).perform(click())
         }
     }
 
+    @Test fun apiKeyFieldIsPrivateAndRejectsInvalidInputLocally() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            instrumentation.waitForIdleSync()
+            onView(withText("Recognition: on-device")).perform(click())
+            onView(withText("Add API key")).perform(scrollTo(), click())
+            onView(withHint("OpenAI API key")).check { view, error ->
+                if (error != null) throw error
+                assertFalse(view.isSaveEnabled)
+                assertEquals(android.view.View.IMPORTANT_FOR_AUTOFILL_NO, view.importantForAutofill)
+                assertEquals(android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                    (view as android.widget.EditText).inputType)
+            }.perform(replaceText("not-an-api-key"), closeSoftKeyboard())
+            onView(withText("Save")).perform(click())
+            onView(withText("Enter a valid OpenAI API key (starting with sk-).")).check(matches(isDisplayed()))
+            onView(withText("Cancel")).perform(click())
+            assertFalse(CredentialStore(app).load().has("apiKey"))
+        }
+    }
+
     @Test fun failedCloudSetupPreservesOriginalPhotoForRetry() {
-        CredentialStore(app).save(JSONObject().put("host", "urn:uuid:test").put("accounts", JSONArray())
-            .put("useCloud", true))
+        CredentialStore(app).save(JSONObject().put("useCloud", true))
         val photo = File(app.cacheDir, "failed-cloud-test.png")
         val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
         photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
